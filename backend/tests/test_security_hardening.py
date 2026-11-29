@@ -55,24 +55,26 @@ def _reset_limiters():
         telegram_auth._seen_initdata_hashes.clear()
 
 
-def test_admin_default_password_rejected_in_production(monkeypatch):
+@pytest.mark.asyncio
+async def test_admin_default_password_rejected_in_production(monkeypatch):
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "admin123")
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", False)
 
     assert telegram_auth.password_matches(_basic("admin123")) is False
     with pytest.raises(HTTPException) as err:
-        telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("admin123"))
+        await telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("admin123"))
     assert err.value.status_code == 401
 
 
-def test_admin_dev_bypass_disabled_in_production(monkeypatch):
+@pytest.mark.asyncio
+async def test_admin_dev_bypass_disabled_in_production(monkeypatch):
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "strong-secret")
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", True)
 
     with pytest.raises(HTTPException) as err:
-        telegram_auth.require_admin(x_telegram_init_data=None, authorization=None)
+        await telegram_auth.require_admin(x_telegram_init_data=None, authorization=None)
     assert err.value.status_code == 401
 
 
@@ -111,7 +113,8 @@ def test_telegram_init_data_accepts_valid(monkeypatch):
     assert int(user["id"]) == 777
 
 
-def test_admin_auth_rate_limited_after_failures(monkeypatch):
+@pytest.mark.asyncio
+async def test_admin_auth_rate_limited_after_failures(monkeypatch):
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "strong-secret")
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", False)
@@ -119,11 +122,11 @@ def test_admin_auth_rate_limited_after_failures(monkeypatch):
     # Exhaust limiter (limit=20 by default)
     for _ in range(20):
         with pytest.raises(HTTPException) as err:
-            telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("wrong"))
+            await telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("wrong"))
         assert err.value.status_code == 401
 
     with pytest.raises(HTTPException) as err:
-        telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("wrong"))
+        await telegram_auth.require_admin(x_telegram_init_data=None, authorization=_basic("wrong"))
     assert err.value.status_code == 429
 
 

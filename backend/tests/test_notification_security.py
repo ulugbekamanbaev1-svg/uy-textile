@@ -23,22 +23,24 @@ def test_password_matches(monkeypatch):
     assert telegram_auth.password_matches(None) is False
 
 
-def test_require_admin_rejects_missing_credentials_in_production(monkeypatch):
+@pytest.mark.asyncio
+async def test_require_admin_rejects_missing_credentials_in_production(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "s3cret")
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", False)
     monkeypatch.setattr(settings, "APP_ENV", "production")
 
     with pytest.raises(HTTPException) as error:
-        telegram_auth.require_admin(x_telegram_init_data=None, authorization=None)
+        await telegram_auth.require_admin(x_telegram_init_data=None, authorization=None)
     assert error.value.status_code == 401
 
 
-def test_require_admin_accepts_basic_password(monkeypatch):
+@pytest.mark.asyncio
+async def test_require_admin_accepts_basic_password(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "s3cret")
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", False)
     monkeypatch.setattr(settings, "APP_ENV", "production")
 
-    assert telegram_auth.require_admin(
+    assert await telegram_auth.require_admin(
         x_telegram_init_data=None, authorization=_basic("s3cret")
     ) == 0
 

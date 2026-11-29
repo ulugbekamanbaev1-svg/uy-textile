@@ -2,16 +2,22 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from collections import OrderedDict
 from threading import Lock
 from urllib.parse import parse_qsl
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.database import get_db
+from app.services import admin_session as admin_session_service
 from app.services.rate_limit import admin_auth_limiter, client_key, telegram_auth_limiter
+
+logger = logging.getLogger(__name__)
 
 
 _INITDATA_REPLAY_TTL_SECONDS = 86400
@@ -156,19 +162,21 @@ def _request_ip(request: Request | None) -> str | None:
     return request.client.host if request and request.client else None
 
 
-def require_admin(
+async def require_admin(
     request: Request = None,
     x_telegram_init_data: str | None = Header(
         default=None,
         alias="X-Telegram-Init-Data",
     ),
     authorization: str | None = Header(default=None),
+    db: AsyncSession | None = Depends(get_db),
 ) -> int:
     """
     Закрывает /api/admin/*.
 
     Доступ разрешён, если выполнено хотя бы одно условие:
-    - передан корректный Basic Auth с паролем ADMIN_PASSWORD (вход из браузера);
+    - валидная server-side admin session cookie (+ CSRF для unsafe методов);
+    - передан корректный Basic Auth с паролем ADMIN_PASSWORD (legacy/API fallback);
     - передан корректный Telegram initData владельца из ADMIN_TELEGRAM_IDS;
     - включён ADMIN_DEV_BYPASS вне production.
     """
@@ -183,6 +191,10 @@ def require_admin(
         x_telegram_init_data = None
     if hasattr(authorization, "__class__") and authorization.__class__.__name__ == "Header":
         authorization = None
+    # FastAPI direct-call default can be a Depends object outside dependency resolution.
+    if hasattr(db, "dependency") or db.__class__.__name__ == "Depends":
+        db = None
+
     ip = _request_ip(request)
     limiter_key = client_key(ip, "admin-auth-fail")
 
@@ -190,14 +202,30 @@ def require_admin(
         # Defense in depth: never allow dev bypass in production even if misconfigured.
         settings.ADMIN_DEV_BYPASS = False
 
+    # 1) Server-side admin session cookie (browser admin UI).
+    if request is not None and db is not None:
+        raw_session = request.cookies.get(settings.ADMIN_SESSION_COOKIE)
+        if raw_session:
+            session = await admin_session_service.get_session_by_raw_token(db, raw_session)
+            if session is not None:
+                if admin_session_service.is_unsafe_method(request.method) and not admin_session_service.csrf_valid(request, session):
+                    logger.warning("security.csrf_invalid path=%s ip_hash=%s", request.url.path, limiter_key[:12])
+                    raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
+                return int(session.admin_id or 0)
+            # Stale/invalid cookie should not silently grant access; fall back to other auth methods.
+
+    # 2) Legacy Basic Auth fallback (scripts/API clients).
     if password_matches(authorization):
         return 0
 
+    # 3) Telegram Mini App initData.
     if not x_telegram_init_data:
         if settings.ADMIN_DEV_BYPASS and settings.APP_ENV != "production":
             return 0
         if not admin_auth_limiter.allow(limiter_key):
+            logger.warning("security.admin_auth_rate_limited ip_hash=%s", limiter_key[:12])
             raise HTTPException(status_code=429, detail="Слишком много попыток входа")
+        logger.info("security.admin_auth_missing ip_hash=%s", limiter_key[:12])
         raise HTTPException(
             status_code=401,
             detail="Требуется пароль администратора или вход через Telegram",
@@ -207,13 +235,17 @@ def require_admin(
         user = verify_telegram_init_data(x_telegram_init_data)
     except HTTPException:
         if not admin_auth_limiter.allow(limiter_key):
+            logger.warning("security.admin_auth_rate_limited ip_hash=%s", limiter_key[:12])
             raise HTTPException(status_code=429, detail="Слишком много попыток входа")
+        logger.info("security.admin_auth_invalid_init_data ip_hash=%s", limiter_key[:12])
         raise
 
     telegram_id = int(user.get("id") or 0)
     if telegram_id not in admin_telegram_ids():
         if not admin_auth_limiter.allow(limiter_key):
+            logger.warning("security.admin_auth_rate_limited ip_hash=%s", limiter_key[:12])
             raise HTTPException(status_code=429, detail="Слишком много попыток входа")
+        logger.warning("security.admin_forbidden telegram_id=%s ip_hash=%s", telegram_id, limiter_key[:12])
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к админке",

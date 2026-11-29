@@ -1,10 +1,6 @@
 import { useState } from "react";
 
-import {
-  API_BASE,
-  adminFetch,
-  setApiBase
-} from "../services/adminApi";
+import { API_BASE, adminLogin, clearCsrfToken, setApiBase } from "../services/adminApi";
 
 export default function LoginScreen({ onLogin }) {
   const [password, setPassword] = useState("");
@@ -17,23 +13,13 @@ export default function LoginScreen({ onLogin }) {
     e.preventDefault();
     setLoading(true);
     setError("");
-
-    // Сохраняем пароль на время сессии браузера (не localStorage).
-    try {
-      window.sessionStorage.setItem("admin_password", password);
-      window.localStorage.removeItem("admin_password");
-    } catch {}
+    clearCsrfToken();
 
     try {
-      // Тестовый запрос: если пароль верный — сервер ответит успехом
-      await adminFetch("/api/admin/summary");
+      await adminLogin(password);
       onLogin();
     } catch (err) {
-      try {
-        window.sessionStorage.removeItem("admin_password");
-        window.localStorage.removeItem("admin_password");
-      } catch {}
-
+      clearCsrfToken();
       if (err?.status === 0) {
         setError(
           "Не удалось связаться с сервером. Проверьте адрес API ниже — он должен совпадать с адресом backend на Render."
@@ -45,15 +31,13 @@ export default function LoginScreen({ onLogin }) {
         );
         setShowSettings(true);
       } else if (err?.status === 401) {
-        setError(
-          "Неверный пароль. Проверьте ADMIN_PASSWORD на сервере или войдите через Telegram."
-        );
+        setError("Неверный пароль. Проверьте ADMIN_PASSWORD на сервере или войдите через Telegram.");
       } else if (err?.status === 403) {
         setError("Доступ запрещён. Проверьте настройки администратора на сервере.");
+      } else if (err?.status === 429) {
+        setError("Слишком много попыток входа. Подождите минуту и попробуйте снова.");
       } else if (err?.status === 503) {
-        setError(
-          "Сервер не настроен для входа. Проверьте переменные окружения backend (ADMIN_PASSWORD)."
-        );
+        setError("Сервер не настроен для входа. Проверьте переменные окружения backend (ADMIN_PASSWORD).");
       } else {
         setError(err?.message || "Не удалось войти. Попробуйте ещё раз.");
       }
@@ -77,7 +61,7 @@ export default function LoginScreen({ onLogin }) {
         justifyContent: "center",
         minHeight: "100vh",
         padding: "20px",
-        backgroundColor: "#2b3029"
+        backgroundColor: "#2b3029",
       }}
     >
       <div
@@ -87,7 +71,7 @@ export default function LoginScreen({ onLogin }) {
           borderRadius: "16px",
           width: "100%",
           maxWidth: "420px",
-          textAlign: "center"
+          textAlign: "center",
         }}
       >
         <h2 style={{ marginBottom: "8px", fontSize: "24px" }}>Вход в админку</h2>
@@ -106,17 +90,14 @@ export default function LoginScreen({ onLogin }) {
               marginBottom: "15px",
               fontSize: "13px",
               textAlign: "left",
-              lineHeight: 1.45
+              lineHeight: 1.45,
             }}
           >
             {error}
           </p>
         )}
 
-        <form
-          onSubmit={handleSubmit}
-          style={{ display: "flex", flexDirection: "column", gap: "15px" }}
-        >
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
           <input
             type="password"
             placeholder="Введите пароль"
@@ -126,7 +107,7 @@ export default function LoginScreen({ onLogin }) {
               padding: "12px",
               borderRadius: "8px",
               border: "1px solid #ccc",
-              fontSize: "16px"
+              fontSize: "16px",
             }}
             required
           />
@@ -141,7 +122,7 @@ export default function LoginScreen({ onLogin }) {
               color: "white",
               fontSize: "16px",
               cursor: loading ? "default" : "pointer",
-              opacity: loading ? 0.7 : 1
+              opacity: loading ? 0.7 : 1,
             }}
           >
             {loading ? "Проверка..." : "Войти"}
@@ -158,7 +139,7 @@ export default function LoginScreen({ onLogin }) {
             color: "#66705f",
             fontSize: "13px",
             textDecoration: "underline",
-            cursor: "pointer"
+            cursor: "pointer",
           }}
         >
           Настройки подключения (адрес сервера)
@@ -171,12 +152,10 @@ export default function LoginScreen({ onLogin }) {
               padding: "14px",
               background: "#f6f5f0",
               borderRadius: "10px",
-              textAlign: "left"
+              textAlign: "left",
             }}
           >
-            <label
-              style={{ display: "block", fontSize: "12px", marginBottom: "6px", color: "#555" }}
-            >
+            <label style={{ display: "block", fontSize: "12px", marginBottom: "6px", color: "#555" }}>
               Адрес API (backend на Render), например:
               <br />
               <code>https://farrux-api.onrender.com</code>
@@ -192,7 +171,7 @@ export default function LoginScreen({ onLogin }) {
                 padding: "10px",
                 borderRadius: "8px",
                 border: "1px solid #ccc",
-                fontSize: "14px"
+                fontSize: "14px",
               }}
             />
             <button
@@ -205,7 +184,7 @@ export default function LoginScreen({ onLogin }) {
                 border: "none",
                 backgroundColor: "#4a5240",
                 color: "#fff",
-                cursor: "pointer"
+                cursor: "pointer",
               }}
             >
               Сохранить адрес

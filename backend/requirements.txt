@@ -14,6 +14,7 @@ reportlab
 qrcode[pil]
 Pillow
 pywebpush
+redis>=5.0.0
 pytest
 pytest-asyncio
 httpx
