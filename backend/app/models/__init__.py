@@ -16,6 +16,7 @@ from app.models.catalog import (
 )
 from app.models.currency import CurrencyModuleState, CurrencyRateCache
 from app.models.expense import Expense
+from app.models.notifications import NotificationLog, NotificationSettings, PushDevice
 from app.models.order import Order, OrderItem
 from app.models.qr import QrEvent
 from app.models.referral import ReferralReward
@@ -34,6 +35,9 @@ __all__ = [
     "Order",
     "OrderItem",
     "Expense",
+    "NotificationSettings",
+    "PushDevice",
+    "NotificationLog",
     "Broadcast",
     "CartReminder",
     "CurrencyRateCache",

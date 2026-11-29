@@ -13,6 +13,7 @@ openpyxl
 reportlab
 qrcode[pil]
 Pillow
+pywebpush
 pytest
 pytest-asyncio
 httpx

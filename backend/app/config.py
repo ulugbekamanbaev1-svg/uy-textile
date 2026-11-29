@@ -82,6 +82,20 @@ class Settings(BaseSettings):
     # Максимальный размер event_data в байтах (после очистки).
     ANALYTICS_MAX_EVENT_BYTES: int = 4096
 
+    # --- Order Sound & Push Notifications ---
+    # VAPID keys for Web Push. If both are empty, the backend generates a pair
+    # once and stores it in PostgreSQL (the private key is never sent to clients).
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@uytextile.uz"
+    # How many failed delivery attempts a notification may make.
+    NOTIFICATION_MAX_ATTEMPTS: int = 3
+    # Delay before the background retry worker looks at failed notifications.
+    NOTIFICATION_RETRY_SECONDS: int = 60
+    # Default repeat signal settings.
+    NOTIFICATION_REPEAT_SIGNAL: int = 1
+    NOTIFICATION_REPEAT_INTERVAL_SECONDS: int = 15
+
     # --- Farrux Currency ---
     CURRENCY_ENABLED: bool = True
     CURRENCY_PROVIDER: str = "wasyt"

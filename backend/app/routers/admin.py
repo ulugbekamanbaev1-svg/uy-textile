@@ -70,6 +70,7 @@ from app.schemas.catalog import AdminSummary, CategoryIn, CategoryOut
 from app.schemas.order import OrderOut, OrderStatusUpdate
 from app.services.broadcasts import run_broadcast
 from app.services.notify import notify_customer_about_status
+from app.services.push_notifications import notify_order_cancelled, notify_order_status_changed
 from app.services.qr import qr_token
 from app.services.qr_events import log_qr_event
 from app.services.referral import maybe_award_referral_for_completed_order
@@ -863,6 +864,14 @@ async def update_order_status(
 
     if previous_status != order.status and order.telegram_id:
         background_tasks.add_task(notify_customer_about_status, order)
+
+    if previous_status != order.status:
+        if order.status == "cancelled":
+            background_tasks.add_task(notify_order_cancelled, order.id)
+        else:
+            background_tasks.add_task(
+                notify_order_status_changed, order.id, order.status
+            )
 
     if (
         previous_status != "done"

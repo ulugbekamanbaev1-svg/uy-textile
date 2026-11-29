@@ -10,11 +10,12 @@ from sqlalchemy import text
 from app import models  # noqa: F401
 from app.config import settings
 from app.database import Base, engine
-from app.routers import admin, admin_analytics, admin_calendar, admin_currency, admin_referral, admin_telegram_users, admin_vip, analytics, auth, cart, catalog, currency, orders, qr, referral, store, vip
+from app.routers import admin, admin_analytics, admin_calendar, admin_currency, admin_referral, admin_telegram_users, admin_vip, analytics, auth, cart, catalog, currency, notifications, orders, qr, referral, store, vip
 from app.seed import seed_data
 from app.services.analytics_cleanup import analytics_maintenance_loop
 from app.services.cart_reminders import cart_reminder_loop
 from app.services.currency_refresh import currency_refresh_loop
+from app.services.push_notifications import notification_retry_loop
 
 # ВАЖНО: __file__ с двумя подчеркиваниями!
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -65,6 +66,26 @@ async def lifespan(app: FastAPI):
         await connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS planned_delivery_at TIMESTAMPTZ"))
         await connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS sewing_at TIMESTAMPTZ"))
         await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_orders_qr_label ON orders (qr_label)"))
+
+        # --- Order Sound & Push Notifications ---
+        await connection.execute(text("ALTER TABLE notification_settings ADD COLUMN IF NOT EXISTS repeat_signal INTEGER NOT NULL DEFAULT 1"))
+        await connection.execute(text("ALTER TABLE notification_settings ADD COLUMN IF NOT EXISTS repeat_interval_seconds INTEGER NOT NULL DEFAULT 15"))
+        await connection.execute(text("ALTER TABLE notification_settings ADD COLUMN IF NOT EXISTS vapid_public_key TEXT NOT NULL DEFAULT ''"))
+        await connection.execute(text("ALTER TABLE notification_settings ADD COLUMN IF NOT EXISTS vapid_private_key TEXT NOT NULL DEFAULT ''"))
+        await connection.execute(text("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS user_agent VARCHAR(400) NOT NULL DEFAULT ''"))
+        await connection.execute(text("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS failed_count INTEGER NOT NULL DEFAULT 0"))
+        await connection.execute(text("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT ''"))
+        await connection.execute(text("ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"))
+        await connection.execute(text("ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS payload TEXT NOT NULL DEFAULT ''"))
+        await connection.execute(text("ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0"))
+        await connection.execute(text("ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ"))
+        await connection.execute(text("ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS dedupe_key VARCHAR(160)"))
+        await connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_notification_logs_dedupe_key ON notification_logs (dedupe_key)"))
+        await connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_push_devices_endpoint ON push_devices (endpoint)"))
+        await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_push_devices_admin_id ON push_devices (admin_id)"))
+        await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_notification_logs_order_id ON notification_logs (order_id)"))
+        await connection.execute(text("CREATE INDEX IF NOT EXISTS ix_notification_logs_delivery_status ON notification_logs (delivery_status)"))
+
         await connection.execute(text("""
             UPDATE order_items AS oi
             SET image_url = COALESCE(NULLIF(p.image_url, ''), (
@@ -83,7 +104,8 @@ async def lifespan(app: FastAPI):
     reminder_task = asyncio.create_task(cart_reminder_loop(stop_event))
     currency_task = asyncio.create_task(currency_refresh_loop(stop_event))
     analytics_task = asyncio.create_task(analytics_maintenance_loop(stop_event))
-    tasks = (reminder_task, currency_task, analytics_task)
+    notification_task = asyncio.create_task(notification_retry_loop(stop_event))
+    tasks = (reminder_task, currency_task, analytics_task, notification_task)
     try:
         yield
     finally:
@@ -156,6 +178,7 @@ app.include_router(admin_calendar.router)
 app.include_router(admin_currency.router)
 app.include_router(admin_analytics.router)
 app.include_router(admin_telegram_users.router)
+app.include_router(notifications.router)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

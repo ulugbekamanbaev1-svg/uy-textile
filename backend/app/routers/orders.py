@@ -20,6 +20,7 @@ from app.services.pricing import (
     normalize_meters,
     round_money,
 )
+from app.services.push_notifications import notify_order_created
 from app.services.qr import (
     attribution_cutoff,
     is_valid_token,
@@ -416,6 +417,9 @@ async def create_order(
             await db.rollback()
 
     background_tasks.add_task(notify_admin_about_order, order)
+    # Web Push to every registered admin device. Runs after the response and
+    # can never break checkout, because all failures are caught inside.
+    background_tasks.add_task(notify_order_created, order.id)
 
     return OrderCreated(
         id=order.id,

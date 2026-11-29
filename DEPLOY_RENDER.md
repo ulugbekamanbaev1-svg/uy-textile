@@ -105,6 +105,44 @@ QR постоянный: каталог/цены можно менять, QR н�
 После отказа новые события не отправляются, активная сессия закрывается,
 локальная очередь очищается. Согласие можно включить обратно.
 
+## Order Sound & Push Notifications
+
+Система уведомлений о заказах встроена в backend и админку. Подробная
+инструкция — в `ORDER_NOTIFICATIONS_SETUP.md`. Кратко для Render:
+
+1. Backend → Environment добавьте (все необязательные):
+
+   | Переменная | Значение |
+   | --- | --- |
+   | `VAPID_PUBLIC_KEY` | публичный ключ из `python backend/scripts/generate_vapid_keys.py` |
+   | `VAPID_PRIVATE_KEY` | приватный ключ из того же скрипта |
+   | `VAPID_SUBJECT` | `mailto:admin@uytextile.uz` |
+   | `NOTIFICATION_MAX_ATTEMPTS` | `3` |
+   | `NOTIFICATION_RETRY_SECONDS` | `60` |
+
+   Если VAPID-переменные не заданы, backend один раз сгенерирует пару и
+   сохранит её в PostgreSQL (`notification_settings`). Приватный ключ никогда
+   не отдаётся клиенту.
+
+2. Пересоберите admin (`npm ci && npm run build`). В `dist` должны попасть
+   `sw.js`, `manifest.webmanifest`, иконки и `_headers` из `admin/public`.
+
+3. После деплоя проверьте, что Service Worker и манифест не перехвачены
+   SPA-catch-all:
+
+   ```powershell
+   curl.exe -I https://ваш-admin.onrender.com/sw.js
+   curl.exe -I https://ваш-admin.onrender.com/manifest.webmanifest
+   ```
+
+   Должен быть `200` и JS/JSON content type, а не `index.html`.
+
+4. Откройте админку → **Уведомления и звук** → «Подключить это устройство».
+   Установите админку как PWA на Android/Windows и разрешите уведомления.
+
+5. Проверьте реальный заказ, отмену и смену статуса; журнал доставки — в том
+   же разделе админки.
+
 ## Частые проблемы
 
 - **«Неверный пароль» при верном пароле** — на сервере был старый код, где

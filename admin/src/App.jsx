@@ -33,7 +33,8 @@ import {
   CalendarDays,
   Coins,
   Activity,
-  Bot
+  Bot,
+  Bell
 } from "lucide-react";
 
 import LoginScreen from "./components/LoginScreen";
@@ -50,6 +51,7 @@ import CalendarPanel from "./components/CalendarPanel";
 import CurrencyPanel from "./components/CurrencyPanel";
 import VisitorAnalyticsPanel from "./components/VisitorAnalyticsPanel";
 import TelegramUsersPanel from "./components/TelegramUsersPanel";
+import NotificationsPanel from "./components/NotificationsPanel";
 import { LANGUAGES, detectLanguage, translations } from "./i18n";
 import { adminDownload, adminFetch } from "./services/adminApi";
 import { assetUrl, formatPrice, localized, priceLabel } from "./utils/format";
@@ -71,6 +73,7 @@ const MENU = [
   [Tag, "menuCategories", "categories"],
   [Users, "menuClients", "clients"],
   [Bot, "menuTelegramUsers", "telegramUsers"],
+  [Bell, "menuNotifications", "notifications"],
   [MapPin, "menuMap", "map"],
   [Megaphone, "menuBroadcast", "broadcast"],
   [QrCode, "menuQrAnalytics", "qr"],
@@ -89,6 +92,7 @@ const SECTION_META = {
   products: ["productsTitle", "productsSubtitle"],
   clients: ["clientsTitle", "clientsSubtitle"],
   telegramUsers: ["telegramUsersTitle", "telegramUsersSubtitle"],
+  notifications: ["notificationsTitle", "notificationsSubtitle"],
   map: ["mapTitle", "mapSubtitle"],
   broadcast: ["broadcastMenuTitle", "broadcastMenuSubtitle"],
   qr: ["qrAnalyticsTitle", "qrAnalyticsSubtitle"],
@@ -1183,6 +1187,7 @@ export default function App() {
             )}
 
             {section === "telegramUsers" && <TelegramUsersPanel t={t} />}
+            {section === "notifications" && <NotificationsPanel t={t} />}
 
             {section === "broadcast" && (
               <>
