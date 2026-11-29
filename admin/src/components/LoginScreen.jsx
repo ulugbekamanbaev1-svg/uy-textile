@@ -18,15 +18,21 @@ export default function LoginScreen({ onLogin }) {
     setLoading(true);
     setError("");
 
-    // Сохраняем пароль, чтобы adminFetch мог использовать его для запросов
-    localStorage.setItem("admin_password", password);
+    // Сохраняем пароль на время сессии браузера (не localStorage).
+    try {
+      window.sessionStorage.setItem("admin_password", password);
+      window.localStorage.removeItem("admin_password");
+    } catch {}
 
     try {
       // Тестовый запрос: если пароль верный — сервер ответит успехом
       await adminFetch("/api/admin/summary");
       onLogin();
     } catch (err) {
-      localStorage.removeItem("admin_password");
+      try {
+        window.sessionStorage.removeItem("admin_password");
+        window.localStorage.removeItem("admin_password");
+      } catch {}
 
       if (err?.status === 0) {
         setError(
@@ -40,7 +46,7 @@ export default function LoginScreen({ onLogin }) {
         setShowSettings(true);
       } else if (err?.status === 401) {
         setError(
-          `Неверный пароль. Пароль по умолчанию — admin123 (если на сервере не задана переменная ADMIN_PASSWORD).`
+          "Неверный пароль. Проверьте ADMIN_PASSWORD на сервере или войдите через Telegram."
         );
       } else if (err?.status === 403) {
         setError("Доступ запрещён. Проверьте настройки администратора на сервере.");

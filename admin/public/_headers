@@ -1,6 +1,9 @@
-# Render static site headers.
-# The service worker must never be served from a stale cache, and the
-# manifest needs an explicit JSON content type.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
 /sw.js
   Cache-Control: no-cache
   Service-Worker-Allowed: /

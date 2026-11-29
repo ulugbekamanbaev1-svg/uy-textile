@@ -67,3 +67,8 @@ analytics_heartbeat_limiter = SlidingWindowLimiter(limit=20, window_seconds=60)
 analytics_event_limiter = SlidingWindowLimiter(limit=120, window_seconds=60)
 analytics_consent_limiter = SlidingWindowLimiter(limit=20, window_seconds=60)
 analytics_identify_limiter = SlidingWindowLimiter(limit=10, window_seconds=60)
+
+# Auth hardening: brute-force / spam protection.
+admin_auth_limiter = SlidingWindowLimiter(limit=20, window_seconds=60)
+telegram_auth_limiter = SlidingWindowLimiter(limit=30, window_seconds=60)
+order_create_limiter = SlidingWindowLimiter(limit=15, window_seconds=60)

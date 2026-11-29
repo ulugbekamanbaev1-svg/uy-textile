@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.services.rate_limit import client_key, telegram_auth_limiter
 from app.services.telegram_auth import verify_telegram_init_data
 from app.services.telegram_users import upsert_telegram_user
 
@@ -16,8 +17,13 @@ class TelegramAuthPayload(BaseModel):
 @router.post("/telegram")
 async def telegram_login(
     payload: TelegramAuthPayload,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    ip = request.client.host if request.client else None
+    if not telegram_auth_limiter.allow(client_key(ip, "telegram-auth")):
+        raise HTTPException(status_code=429, detail="Слишком много попыток авторизации")
+
     if not payload.initData:
         raise HTTPException(
             status_code=400,

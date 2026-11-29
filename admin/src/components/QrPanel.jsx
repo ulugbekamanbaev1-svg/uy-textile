@@ -16,11 +16,13 @@ function authHeaders() {
   const headers = new Headers();
   const initData = window.Telegram?.WebApp?.initData || "";
   if (initData) headers.set("X-Telegram-Init-Data", initData);
-  const password = getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "admin123";
-  const bytes = new TextEncoder().encode(`admin:${password}`);
-  let binary = "";
-  bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  headers.set("Authorization", `Basic ${btoa(binary)}`);
+  const password = getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "";
+  if (password) {
+    const bytes = new TextEncoder().encode(`admin:${password}`);
+    let binary = "";
+    bytes.forEach((b) => (binary += String.fromCharCode(b)));
+    headers.set("Authorization", `Basic ${btoa(binary)}`);
+  }
   return headers;
 }
 

@@ -7,6 +7,7 @@ export class ApiError extends Error {
 }
 
 const API_URL_STORAGE_KEY = "admin_api_url";
+const ADMIN_PASSWORD_STORAGE_KEY = "admin_password";
 const DEFAULT_LOCAL_API = "http://localhost:8000";
 
 function normalizeUrl(url) {
@@ -82,27 +83,62 @@ function utf8ToBase64(str) {
 
 export function getStoredPassword() {
   try {
-    return window.localStorage.getItem("admin_password") || "";
+    // sessionStorage is scoped to the browser tab and cleared on close.
+    // Migrate and purge the legacy localStorage key to reduce exposure.
+    const sessionValue =
+      window.sessionStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || "";
+    if (sessionValue) return sessionValue;
+
+    const legacy = window.localStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || "";
+    if (legacy) {
+      window.sessionStorage.setItem(ADMIN_PASSWORD_STORAGE_KEY, legacy);
+      window.localStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+      return legacy;
+    }
+    return "";
   } catch {
     return "";
   }
 }
 
-export async function adminFetch(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  const initData = telegramInitData();
+export function setStoredPassword(password) {
+  const value = String(password || "");
+  try {
+    if (value) {
+      window.sessionStorage.setItem(ADMIN_PASSWORD_STORAGE_KEY, value);
+    } else {
+      window.sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+    }
+    window.localStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+  } catch {
+    // ignore storage failures
+  }
+  return value;
+}
 
+export function clearStoredPassword() {
+  setStoredPassword("");
+}
+
+function adminAuthorizationHeader() {
+  const headers = new Headers();
+  const initData = telegramInitData();
   if (initData) {
     headers.set("X-Telegram-Init-Data", initData);
   }
 
-  // Пароль, введённый на экране входа, либо VITE_ADMIN_PASSWORD (по умолчанию admin123).
   const password =
-    getStoredPassword() ||
-    import.meta.env.VITE_ADMIN_PASSWORD ||
-    "admin123";
-  const credentials = utf8ToBase64(`admin:${password}`);
-  headers.set("Authorization", `Basic ${credentials}`);
+    getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "";
+  if (password) {
+    headers.set("Authorization", `Basic ${utf8ToBase64(`admin:${password}`)}`);
+  }
+  return { headers, initData, hasPassword: Boolean(password) };
+}
+
+export async function adminFetch(path, options = {}) {
+  const { headers } = adminAuthorizationHeader();
+  const extra = new Headers(options.headers || {});
+  extra.forEach((value, key) => headers.set(key, value));
 
   const isFormData = options.body instanceof FormData;
   if (options.body && !isFormData && !headers.has("Content-Type")) {
@@ -144,18 +180,7 @@ export async function adminFetch(path, options = {}) {
 }
 
 export async function adminDownload(path, filename = "export.csv") {
-  const headers = new Headers();
-  const initData = telegramInitData();
-
-  if (initData) {
-    headers.set("X-Telegram-Init-Data", initData);
-  }
-
-  const password =
-    getStoredPassword() ||
-    import.meta.env.VITE_ADMIN_PASSWORD ||
-    "admin123";
-  headers.set("Authorization", `Basic ${utf8ToBase64(`admin:${password}`)}`);
+  const { headers } = adminAuthorizationHeader();
 
   let response;
 

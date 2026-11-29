@@ -149,12 +149,25 @@ function toSettingsForm(settings) {
 
 export default function App() {
   // --- АВТОРИЗАЦИЯ ---
-  const [isAuthenticated, setIsAuthenticated] = useState(
-    !!localStorage.getItem("admin_password")
-  );
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    try {
+      const fromSession = window.sessionStorage.getItem("admin_password");
+      const legacy = window.localStorage.getItem("admin_password");
+      if (legacy && !fromSession) {
+        window.sessionStorage.setItem("admin_password", legacy);
+      }
+      if (legacy) window.localStorage.removeItem("admin_password");
+      return Boolean(fromSession || legacy || window.Telegram?.WebApp?.initData);
+    } catch {
+      return false;
+    }
+  });
 
   const handleLogout = () => {
-    localStorage.removeItem("admin_password");
+    try {
+      window.sessionStorage.removeItem("admin_password");
+      window.localStorage.removeItem("admin_password");
+    } catch {}
     setIsAuthenticated(false);
   };
 
