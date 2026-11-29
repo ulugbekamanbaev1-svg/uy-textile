@@ -167,7 +167,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Telegram-Init-Data"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Telegram-Init-Data", "X-CSRF-Token"],
     expose_headers=["Content-Disposition"],
 )
 

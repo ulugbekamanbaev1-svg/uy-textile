@@ -147,3 +147,70 @@ def test_admin_login_rejects_wrong_password(client, monkeypatch):
 
     res = client.post("/api/auth/admin/login", json={"password": "wrong"})
     assert res.status_code == 401
+
+
+def test_cors_preflight_allows_csrf_header(client):
+    origin = settings.cors_origins_list[0] if settings.cors_origins_list else "http://localhost:5173"
+    res = client.options(
+        "/api/auth/admin/login",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-csrf-token",
+        },
+    )
+    assert res.status_code in (200, 204)
+    allow_headers = res.headers.get("access-control-allow-headers", "").lower()
+    assert "x-csrf-token" in allow_headers
+
+
+def test_rate_limit_fallback_without_redis_url(monkeypatch):
+    monkeypatch.setattr(settings, "REDIS_URL", "")
+    limiter = rate_limit.SlidingWindowLimiter(limit=2, window_seconds=60, name="test-no-redis")
+    assert limiter.allow("k") is True
+    assert limiter.allow("k") is True
+    assert limiter.allow("k") is False
+    assert limiter._redis is None
+
+
+def test_rate_limit_fallback_when_redis_unavailable(monkeypatch):
+    class _BadRedisClient:
+        def ping(self):
+            raise RuntimeError("down")
+
+    class _BadRedisModule:
+        class Redis:
+            @staticmethod
+            def from_url(*args, **kwargs):
+                return _BadRedisClient()
+
+    monkeypatch.setattr(settings, "REDIS_URL", "redis://127.0.0.1:6399/0")
+    monkeypatch.setattr(rate_limit, "redis_sync", _BadRedisModule)
+    limiter = rate_limit.SlidingWindowLimiter(limit=2, window_seconds=60, name="test-bad-redis")
+    # Should fall back to memory, not crash
+    assert limiter._redis is None
+    assert limiter.allow("k") is True
+    assert limiter.allow("k") is True
+    assert limiter.allow("k") is False
+
+
+def test_rate_limit_runtime_redis_error_falls_back_to_memory(monkeypatch):
+    class _FlakyRedisClient:
+        def ping(self):
+            return True
+        def incr(self, key):
+            raise RuntimeError("redis lost")
+        def expire(self, key, ttl):
+            return True
+
+    class _FlakyRedisModule:
+        class Redis:
+            @staticmethod
+            def from_url(*args, **kwargs):
+                return _FlakyRedisClient()
+
+    monkeypatch.setattr(settings, "REDIS_URL", "redis://127.0.0.1:6399/0")
+    monkeypatch.setattr(rate_limit, "redis_sync", _FlakyRedisModule)
+    limiter = rate_limit.SlidingWindowLimiter(limit=2, window_seconds=60, name="test-flaky-redis")
+    assert limiter.allow("k") is True  # falls back to memory on runtime error
+    assert limiter._redis is None
