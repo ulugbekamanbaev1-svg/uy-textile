@@ -182,12 +182,11 @@ def test_admin_analytics_rejects_wrong_basic_password(monkeypatch):
     assert response.status_code == 401
 
 
-def test_admin_analytics_accepts_dev_bypass(monkeypatch):
+@pytest.mark.asyncio
+async def test_admin_analytics_accepts_dev_bypass(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_DEV_BYPASS", True)
     monkeypatch.setattr(settings, "APP_ENV", "test")
 
-    # Без БД запрос дойдёт до зависимости get_db и упадёт на подключении,
-    # поэтому проверяем только то, что require_admin не вернул 401/403.
     from app.services.telegram_auth import require_admin
 
-    assert require_admin(None, None) == 0
+    assert await require_admin(None, None) == 0

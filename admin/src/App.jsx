@@ -53,7 +53,7 @@ import VisitorAnalyticsPanel from "./components/VisitorAnalyticsPanel";
 import TelegramUsersPanel from "./components/TelegramUsersPanel";
 import NotificationsPanel from "./components/NotificationsPanel";
 import { LANGUAGES, detectLanguage, translations } from "./i18n";
-import { adminDownload, adminFetch } from "./services/adminApi";
+import { adminDownload, adminFetch, adminLogout, adminSession } from "./services/adminApi";
 import { assetUrl, formatPrice, localized, priceLabel } from "./utils/format";
 
 const STATUS_KEYS = {
@@ -149,12 +149,40 @@ function toSettingsForm(settings) {
 
 export default function App() {
   // --- АВТОРИЗАЦИЯ ---
-  const [isAuthenticated, setIsAuthenticated] = useState(
-    !!localStorage.getItem("admin_password")
-  );
+  const [authChecking, setAuthChecking] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    try {
+      return Boolean(window.Telegram?.WebApp?.initData);
+    } catch {
+      return false;
+    }
+  });
 
-  const handleLogout = () => {
-    localStorage.removeItem("admin_password");
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const session = await adminSession();
+        if (alive) setIsAuthenticated(Boolean(session?.authenticated));
+      } catch {
+        if (alive) setIsAuthenticated(Boolean(window.Telegram?.WebApp?.initData));
+      } finally {
+        if (alive) setAuthChecking(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await adminLogout();
+    } catch {}
+    try {
+      window.sessionStorage.removeItem("admin_password");
+      window.localStorage.removeItem("admin_password");
+    } catch {}
     setIsAuthenticated(false);
   };
 
@@ -629,6 +657,10 @@ export default function App() {
   };
 
   // --- ЭКРАН ВХОДА ---
+  if (authChecking) {
+    return <div className="admin-loading">Загрузка...</div>;
+  }
+
   if (!isAuthenticated) {
     return <LoginScreen onLogin={() => setIsAuthenticated(true)} />;
   }

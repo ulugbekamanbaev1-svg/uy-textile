@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -100,6 +101,18 @@ async def lifespan(app: FastAPI):
         """))
 
     await seed_data()
+
+    startup_logger = logging.getLogger(__name__)
+    if settings.APP_ENV == "production":
+        if settings.ADMIN_DEV_BYPASS:
+            startup_logger.error("ADMIN_DEV_BYPASS is enabled in production; refusing dev bypass.")
+        if (settings.ADMIN_PASSWORD or "") in {"", "admin123"}:
+            startup_logger.error(
+                "ADMIN_PASSWORD is empty/default in production; password admin login is disabled until a strong ADMIN_PASSWORD is set."
+            )
+        if not settings.BOT_TOKEN:
+            startup_logger.warning("BOT_TOKEN is not configured; Telegram auth/bot features will not work.")
+
     stop_event = asyncio.Event()
     reminder_task = asyncio.create_task(cart_reminder_loop(stop_event))
     currency_task = asyncio.create_task(currency_refresh_loop(stop_event))
@@ -153,10 +166,30 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Telegram-Init-Data"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Telegram-Init-Data", "X-CSRF-Token"],
     expose_headers=["Content-Disposition"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=()",
+    )
+    # API should not be cached by shared browsers/proxies by default.
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if settings.APP_ENV == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 app.include_router(auth.router)
 app.include_router(catalog.router)

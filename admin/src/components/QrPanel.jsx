@@ -10,22 +10,31 @@ import {
   Users
 } from "lucide-react";
 
-import { API_BASE, adminDownload, adminFetch, getStoredPassword } from "../services/adminApi";
+import { API_BASE, adminDownload, adminFetch, getCsrfToken, getStoredPassword } from "../services/adminApi";
 
-function authHeaders() {
+function authHeaders(method = "GET") {
   const headers = new Headers();
   const initData = window.Telegram?.WebApp?.initData || "";
   if (initData) headers.set("X-Telegram-Init-Data", initData);
-  const password = getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "admin123";
-  const bytes = new TextEncoder().encode(`admin:${password}`);
-  let binary = "";
-  bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  headers.set("Authorization", `Basic ${btoa(binary)}`);
+  const password = getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "";
+  if (password) {
+    const bytes = new TextEncoder().encode(`admin:${password}`);
+    let binary = "";
+    bytes.forEach((b) => (binary += String.fromCharCode(b)));
+    headers.set("Authorization", `Basic ${btoa(binary)}`);
+  }
+  const csrf = getCsrfToken();
+  if (csrf && ["POST", "PUT", "PATCH", "DELETE"].includes(String(method).toUpperCase())) {
+    headers.set("X-CSRF-Token", csrf);
+  }
   return headers;
 }
 
 async function fetchBlob(path) {
-  const response = await fetch(`${API_BASE}${path}`, { headers: authHeaders() });
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: authHeaders("GET"),
+    credentials: "include",
+  });
   if (!response.ok) throw new Error("Не удалось загрузить файл");
   return response.blob();
 }

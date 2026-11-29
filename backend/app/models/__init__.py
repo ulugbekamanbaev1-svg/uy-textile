@@ -1,3 +1,4 @@
+from app.models.admin_session import AdminSession
 from app.models.analytics import (
     Visitor,
     VisitorConsent,
@@ -25,6 +26,7 @@ from app.models.user import User
 from app.models.vip import VipStatusHistory
 
 __all__ = [
+    "AdminSession",
     "User",
     "Category",
     "Product",

@@ -28,7 +28,12 @@ from app.services.qr import (
     qr_token,
 )
 from app.services.qr_events import log_qr_event
-from app.services.rate_limit import client_key, order_claim_limiter, order_read_limiter
+from app.services.rate_limit import (
+    client_key,
+    order_claim_limiter,
+    order_create_limiter,
+    order_read_limiter,
+)
 from app.services.telegram_auth import require_telegram_user
 
 router = APIRouter(prefix="/api/orders", tags=["Orders"])
@@ -179,6 +184,9 @@ async def create_order(
     db: AsyncSession = Depends(get_db),
     tg_user: dict = Depends(require_telegram_user),
 ):
+    if not order_create_limiter.allow(client_key(request.client.host if request.client else None, "order-create")):
+        raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуйте позже.")
+
     digits = sum(character.isdigit() for character in payload.phone)
 
     if digits < 7:

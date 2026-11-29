@@ -96,6 +96,14 @@ class Settings(BaseSettings):
     NOTIFICATION_REPEAT_SIGNAL: int = 1
     NOTIFICATION_REPEAT_INTERVAL_SECONDS: int = 15
 
+    # --- Security hardening ---
+    ADMIN_SESSION_TTL_HOURS: int = 12
+    ADMIN_SESSION_COOKIE: str = "uy_admin_session"
+    ADMIN_CSRF_COOKIE: str = "uy_admin_csrf"
+    ADMIN_CSRF_HEADER: str = "X-CSRF-Token"
+    # Optional distributed rate limiting backend. If empty, in-memory limiter is used.
+    REDIS_URL: str = ""
+
     # --- Farrux Currency ---
     CURRENCY_ENABLED: bool = True
     CURRENCY_PROVIDER: str = "wasyt"
