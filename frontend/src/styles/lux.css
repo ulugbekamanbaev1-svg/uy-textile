@@ -83,16 +83,16 @@
   --lux-tint-strong: rgba(94, 72, 38, 0.1);
   --lux-avatar-bg: radial-gradient(circle at 32% 22%, #3a3125 0%, #1f1a13 58%, #120f0b 100%);
 
-  --lux-status-new-bg: rgba(78, 115, 183, 0.14);
-  --lux-status-new-text: #33599c;
-  --lux-status-confirmed-bg: rgba(178, 134, 52, 0.18);
-  --lux-status-confirmed-text: #7a5a1d;
-  --lux-status-delivering-bg: rgba(74, 128, 104, 0.14);
-  --lux-status-delivering-text: #2f6b52;
-  --lux-status-done-bg: rgba(60, 128, 82, 0.16);
-  --lux-status-done-text: #256b3d;
-  --lux-status-cancelled-bg: rgba(169, 74, 62, 0.14);
-  --lux-status-cancelled-text: #8f3a2f;
+  --lux-status-new-bg: rgba(59, 130, 246, 0.16);
+  --lux-status-new-text: #2563a8;
+  --lux-status-confirmed-bg: rgba(245, 158, 11, 0.2);
+  --lux-status-confirmed-text: #a16207;
+  --lux-status-delivering-bg: rgba(14, 165, 164, 0.16);
+  --lux-status-delivering-text: #0f766e;
+  --lux-status-done-bg: rgba(34, 197, 94, 0.18);
+  --lux-status-done-text: #1f7a3f;
+  --lux-status-cancelled-bg: rgba(239, 68, 68, 0.14);
+  --lux-status-cancelled-text: #c0392b;
 
   /* Legacy aliases — existing rules follow the theme automatically. */
   --bg: var(--lux-bg);
@@ -196,16 +196,16 @@ html[data-theme="dark"] {
   --lux-tint-strong: rgba(255, 255, 255, 0.07);
   --lux-avatar-bg: radial-gradient(circle at 32% 22%, #2a251d 0%, #14120e 58%, #0a0908 100%);
 
-  --lux-status-new-bg: rgba(120, 160, 230, 0.16);
-  --lux-status-new-text: #9cc2ff;
-  --lux-status-confirmed-bg: rgba(214, 178, 106, 0.16);
-  --lux-status-confirmed-text: #e8c27a;
-  --lux-status-delivering-bg: rgba(110, 190, 158, 0.14);
-  --lux-status-delivering-text: #8fd6b4;
-  --lux-status-done-bg: rgba(110, 210, 150, 0.14);
-  --lux-status-done-text: #9fe6bb;
-  --lux-status-cancelled-bg: rgba(240, 121, 108, 0.14);
-  --lux-status-cancelled-text: #f0a79a;
+  --lux-status-new-bg: rgba(96, 165, 250, 0.2);
+  --lux-status-new-text: #93c5fd;
+  --lux-status-confirmed-bg: rgba(251, 191, 36, 0.2);
+  --lux-status-confirmed-text: #fcd34d;
+  --lux-status-delivering-bg: rgba(45, 212, 191, 0.18);
+  --lux-status-delivering-text: #5eead4;
+  --lux-status-done-bg: rgba(74, 222, 128, 0.18);
+  --lux-status-done-text: #86efac;
+  --lux-status-cancelled-bg: rgba(248, 113, 113, 0.18);
+  --lux-status-cancelled-text: #fca5a5;
 
   --bg: var(--lux-bg);
   --bg-soft: #121317;
@@ -1109,27 +1109,31 @@ html[data-theme="dark"] .favorite-button.active {
 .status-pill.new {
   background: var(--lux-status-new-bg);
   color: var(--lux-status-new-text);
-  border: 1px solid transparent;
+  border: 1px solid rgba(59, 130, 246, 0.28);
 }
 
 .status-pill.confirmed {
   background: var(--lux-status-confirmed-bg);
   color: var(--lux-status-confirmed-text);
+  border: 1px solid rgba(245, 158, 11, 0.28);
 }
 
 .status-pill.delivering {
   background: var(--lux-status-delivering-bg);
   color: var(--lux-status-delivering-text);
+  border: 1px solid rgba(20, 184, 166, 0.28);
 }
 
 .status-pill.done {
   background: var(--lux-status-done-bg);
   color: var(--lux-status-done-text);
+  border: 1px solid rgba(34, 197, 94, 0.28);
 }
 
 .status-pill.cancelled {
   background: var(--lux-status-cancelled-bg);
   color: var(--lux-status-cancelled-text);
+  border: 1px solid rgba(239, 68, 68, 0.28);
 }
 
 .order-tracker-success {
