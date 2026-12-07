@@ -456,6 +456,31 @@ button {
   color: #4c7a45;
 }
 
+.status-pill.new {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.status-pill.confirmed {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.status-pill.delivering {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.status-pill.done {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.status-pill.cancelled {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
 .admin-placeholder {
   background: white;
   border-radius: 14px;
