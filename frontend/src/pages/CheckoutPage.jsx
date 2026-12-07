@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -38,7 +38,9 @@ export default function CheckoutPage({
   const [comment, setComment] = useState("");
   const [coords, setCoords] = useState(null);
   const [locationError, setLocationError] = useState(false);
+  const [districtPointError, setDistrictPointError] = useState("");
   const [locating, setLocating] = useState(false);
+  const districtCheckSeq = useRef(0);
   const [errors, setErrors] = useState(emptyErrors);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -88,6 +90,7 @@ export default function CheckoutPage({
 
   const requestLocation = () => {
     setLocationError(false);
+    setDistrictPointError("");
 
     if (!navigator.geolocation) {
       setLocationError(true);
@@ -97,11 +100,14 @@ export default function CheckoutPage({
     setLocating(true);
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setCoords({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude
-        });
+      async (position) => {
+        await applyCoordsWithDistrictCheck(
+          {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude
+          },
+          deliveryDistrict
+        );
         setLocating(false);
       },
       () => {
@@ -122,6 +128,80 @@ export default function CheckoutPage({
     return raw.split(/\r?\n|,/).map((x) => x.trim()).filter(Boolean);
   })();
 
+  const normalizeDistrictName = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .replace(/['`"ʻʼ'']/g, "")
+      .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+      .replace(/\b(tuman|tumani|tumani|shahar|shahri|shahari|district|city|rayon|район|город|шахар|туман)\b/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const pointMatchesDistrict = async (latitude, longitude, districtName) => {
+    if (!districtName) return { ok: true };
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&zoom=14&addressdetails=1&accept-language=uz,ru,en`;
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("geocode_failed");
+    const data = await response.json();
+    const a = data?.address || {};
+    const candidates = [
+      data?.name,
+      a.city,
+      a.town,
+      a.village,
+      a.county,
+      a.state_district,
+      a.municipality,
+      a.city_district,
+      a.district,
+      a.suburb,
+      a.neighbourhood,
+      a.hamlet,
+    ]
+      .filter(Boolean)
+      .map(normalizeDistrictName)
+      .filter(Boolean);
+    const wanted = normalizeDistrictName(districtName);
+    if (!wanted) return { ok: true };
+    if (candidates.length === 0) return { ok: true };
+    const ok = candidates.some((c) => c === wanted || c.includes(wanted) || wanted.includes(c));
+    return { ok, candidates };
+  };
+
+  const applyCoordsWithDistrictCheck = async (nextCoords, districtOverride = deliveryDistrict) => {
+    const seq = ++districtCheckSeq.current;
+    if (!nextCoords) {
+      setCoords(null);
+      setDistrictPointError("");
+      return true;
+    }
+    setLocationError(false);
+
+    const selectedDistrict = String(districtOverride || "").trim();
+    if (deliveryDistricts.length > 0 && selectedDistrict) {
+      try {
+        const result = await pointMatchesDistrict(nextCoords.latitude, nextCoords.longitude, selectedDistrict);
+        if (seq !== districtCheckSeq.current) return false;
+        if (!result.ok) {
+          setCoords(null);
+          setDistrictPointError(t("districtLocationError", { district: selectedDistrict }));
+          return false;
+        }
+      } catch {
+        // If reverse geocoding is unavailable, don't block checkout.
+        if (seq !== districtCheckSeq.current) return false;
+        setDistrictPointError("");
+        setCoords(nextCoords);
+        return true;
+      }
+    }
+
+    if (seq !== districtCheckSeq.current) return false;
+    setDistrictPointError("");
+    setCoords(nextCoords);
+    return true;
+  };
+
   const validate = () => {
     const next = {};
 
@@ -137,8 +217,19 @@ export default function CheckoutPage({
   const handleSubmit = async (event) => {
     event.preventDefault();
 
+    if (districtPointError) {
+      return;
+    }
+
     if (!validate() || submitting) {
       return;
+    }
+
+    if (deliveryDistricts.length > 0 && deliveryDistrict && coords) {
+      const ok = await applyCoordsWithDistrictCheck(coords, deliveryDistrict);
+      if (!ok) {
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -235,7 +326,19 @@ export default function CheckoutPage({
           {deliveryDistricts.length > 0 && (
             <label className="form-field">
               <span>{t("deliveryDistrict")}</span>
-              <select value={deliveryDistrict} onChange={(event) => setDeliveryDistrict(event.target.value)}>
+              <select
+                value={deliveryDistrict}
+                onChange={async (event) => {
+                  const nextDistrict = event.target.value;
+                  setDeliveryDistrict(nextDistrict);
+                  setErrors((prev) => ({ ...prev, deliveryDistrict: "" }));
+                  if (coords) {
+                    await applyCoordsWithDistrictCheck(coords, nextDistrict);
+                  } else {
+                    setDistrictPointError("");
+                  }
+                }}
+              >
                 <option value="">{t("selectDistrict")}</option>
                 {deliveryDistricts.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
@@ -265,12 +368,15 @@ export default function CheckoutPage({
 
           <LocationPicker
             coords={coords}
-            onChange={setCoords}
+            onChange={(nextCoords) => {
+              void applyCoordsWithDistrictCheck(nextCoords, deliveryDistrict);
+            }}
             onUseMyLocation={requestLocation}
             locating={locating}
             t={t}
           />
 
+          {districtPointError && <p className="form-error">{districtPointError}</p>}
           {locationError && <p className="form-error">{t("locationError")}</p>}
         </section>
 
