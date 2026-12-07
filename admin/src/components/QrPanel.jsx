@@ -10,19 +10,14 @@ import {
   Users
 } from "lucide-react";
 
-import { API_BASE, adminDownload, adminFetch, getCsrfToken, getStoredPassword } from "../services/adminApi";
+import { API_BASE, adminDownload, adminFetch, getCsrfToken, getSessionToken } from "../services/adminApi";
 
 function authHeaders(method = "GET") {
   const headers = new Headers();
   const initData = window.Telegram?.WebApp?.initData || "";
   if (initData) headers.set("X-Telegram-Init-Data", initData);
-  const password = getStoredPassword() || import.meta.env.VITE_ADMIN_PASSWORD || "";
-  if (password) {
-    const bytes = new TextEncoder().encode(`admin:${password}`);
-    let binary = "";
-    bytes.forEach((b) => (binary += String.fromCharCode(b)));
-    headers.set("Authorization", `Basic ${btoa(binary)}`);
-  }
+  const sessionToken = getSessionToken();
+  if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
   const csrf = getCsrfToken();
   if (csrf && ["POST", "PUT", "PATCH", "DELETE"].includes(String(method).toUpperCase())) {
     headers.set("X-CSRF-Token", csrf);

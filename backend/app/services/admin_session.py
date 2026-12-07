@@ -158,6 +158,16 @@ def request_csrf_token(request: Request) -> str | None:
     return value.strip() if value else None
 
 
+def bearer_token(request: Request) -> str | None:
+    auth = (request.headers.get("Authorization") or "").strip()
+    if not auth:
+        return None
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    return token.strip()
+
+
 def csrf_valid(request: Request, session: AdminSession) -> bool:
     # Telegram initData header auth is not cookie-based CSRF; only session cookie auth needs CSRF.
     supplied = request_csrf_token(request)

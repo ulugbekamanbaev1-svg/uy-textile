@@ -250,7 +250,7 @@ export const translations = {
     accessDeniedTitle: "Нет доступа",
     accessDeniedText:
       "Админка доступна только владельцу магазина. Откройте её через Telegram.",
-    accessDeniedHint: "Проверьте ADMIN_TELEGRAM_ID в backend/.env",
+    accessDeniedHint: "Проверьте ADMIN_TELEGRAM_IDS в backend/.env",
 
     clientsTitle: "Клиенты",
     clientsSubtitle: "Покупатели магазина",
@@ -851,7 +851,7 @@ export const translations = {
     accessDeniedTitle: "Ruxsat yo'q",
     accessDeniedText:
       "Admin panel faqat do'kon egasi uchun. Uni Telegram orqali oching.",
-    accessDeniedHint: "backend/.env faylida ADMIN_TELEGRAM_ID ni tekshiring",
+    accessDeniedHint: "backend/.env faylida ADMIN_TELEGRAM_IDS ni tekshiring",
 
     clientsTitle: "Mijozlar",
     clientsSubtitle: "Do'kon xaridorlari",
@@ -1361,7 +1361,7 @@ export const translations = {
     accessDeniedTitle: "Рухсат йўқ",
     accessDeniedText:
       "Админ панел фақат дўкон эгаси учун. Уни Telegram орқали очинг.",
-    accessDeniedHint: "backend/.env файлида ADMIN_TELEGRAM_ID ни текширинг",
+    accessDeniedHint: "backend/.env файлида ADMIN_TELEGRAM_IDS ни текширинг",
 
     clientsTitle: "Мижозлар",
     clientsSubtitle: "Дўкон харидорлари",

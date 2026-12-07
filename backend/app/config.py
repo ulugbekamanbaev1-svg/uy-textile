@@ -133,12 +133,22 @@ class Settings(BaseSettings):
 
     @property
     def admin_ids_list(self) -> list[str]:
-        raw = self.ADMIN_TELEGRAM_IDS or self.ADMIN_TELEGRAM_ID or ""
-        return [
-            admin_id.strip()
-            for admin_id in raw.replace(";", ",").split(",")
-            if admin_id.strip()
-        ]
+        """Parse admin Telegram IDs from env.
+
+        Supports ADMIN_TELEGRAM_IDS (preferred, comma/semicolon separated)
+        and legacy ADMIN_TELEGRAM_ID. Strips whitespace and accidental quotes.
+        """
+        raw = (self.ADMIN_TELEGRAM_IDS or self.ADMIN_TELEGRAM_ID or "").strip()
+        if not raw:
+            return []
+        # Allow common formats: "123,456", "'123, 456'", one-per-line, semicolons.
+        normalized = raw.replace(";", ",").replace("\n", ",").replace("\r", ",")
+        values: list[str] = []
+        for token in normalized.split(","):
+            value = token.strip().strip("\"'").strip()
+            if value:
+                values.append(value)
+        return values
 
     @property
     def admin_telegram_id(self) -> int | None:
@@ -146,6 +156,14 @@ class Settings(BaseSettings):
             if value.lstrip("-").isdigit():
                 return int(value)
         return None
+
+    @property
+    def admin_telegram_ids_set(self) -> set[int]:
+        ids: set[int] = set()
+        for value in self.admin_ids_list:
+            if value.lstrip("-").isdigit():
+                ids.add(int(value))
+        return ids
 
 
 settings = Settings()

@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import time
 from collections import OrderedDict
@@ -53,6 +54,7 @@ def verify_telegram_init_data(init_data: str, *, allow_replay: bool = False) -> 
     Без этой проверки нельзя доверять telegram_id из браузера.
     """
     if not settings.BOT_TOKEN:
+        logger.warning("telegram_auth.invalid reason=bot_token_not_configured")
         raise HTTPException(
             status_code=503,
             detail="Telegram bot is not configured",
@@ -63,6 +65,7 @@ def verify_telegram_init_data(init_data: str, *, allow_replay: bool = False) -> 
         received_hash = parsed.pop("hash", None)
 
         if not received_hash:
+            logger.info("telegram_auth.invalid reason=missing_hash")
             raise ValueError("Missing hash")
 
         data_check_string = "\n".join(
@@ -83,13 +86,16 @@ def verify_telegram_init_data(init_data: str, *, allow_replay: bool = False) -> 
         ).hexdigest()
 
         if not hmac.compare_digest(calculated_hash, received_hash):
+            logger.info("telegram_auth.invalid reason=bad_signature has_user=%s", bool(parsed.get("user")))
             raise ValueError("Invalid signature")
 
         auth_date = int(parsed.get("auth_date", "0"))
         now = time.time()
         if auth_date > now + 60:
+            logger.info("telegram_auth.invalid reason=future_auth_date")
             raise ValueError("Invalid auth_date")
         if now - auth_date > 86400:
+            logger.info("telegram_auth.invalid reason=expired_auth_date")
             raise ValueError("Expired authentication")
 
         # Telegram WebApp sends the same initData for many requests during a
@@ -101,13 +107,28 @@ def verify_telegram_init_data(init_data: str, *, allow_replay: bool = False) -> 
 
         user_raw = parsed.get("user")
         if not user_raw:
+            logger.info("telegram_auth.invalid reason=missing_user")
             raise ValueError("Missing user")
 
-        return json.loads(user_raw)
+        user = json.loads(user_raw)
+        logger.info(
+            "telegram_auth.valid user_id_present=%s auth_date_ok=%s",
+            bool(user.get("id")),
+            True,
+        )
+        return user
 
     except HTTPException:
         raise
+    except ValueError as e:
+        # Map known validation failures to 401 without leaking details.
+        logger.info("telegram_auth.invalid reason=%s", str(e) or "value_error")
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Telegram authentication data",
+        )
     except Exception:
+        logger.info("telegram_auth.invalid reason=parse_error")
         raise HTTPException(
             status_code=401,
             detail="Invalid Telegram authentication data",
@@ -115,32 +136,46 @@ def verify_telegram_init_data(init_data: str, *, allow_replay: bool = False) -> 
 
 
 def admin_telegram_ids() -> set[int]:
-    """
-    Возвращает множество ID администраторов.
-    Использует новую переменную settings.admin_ids_list из config.py.
-    """
-    ids: set[int] = set()
+    """Return configured admin Telegram IDs.
 
-    # settings.admin_ids_list возвращает список строк, разделенных запятыми
-    for value in settings.admin_ids_list:
-        if value.isdigit():
-            ids.add(int(value))
+    Source of truth is settings (ADMIN_TELEGRAM_IDS preferred, ADMIN_TELEGRAM_ID legacy).
+    Parsing is centralized in config to handle commas/spaces/quotes consistently.
+    """
+    return set(settings.admin_telegram_ids_set)
 
-    return ids
+
+def is_admin_telegram_id(telegram_id: int | str | None) -> bool:
+    try:
+        value = int(telegram_id or 0)
+    except (TypeError, ValueError):
+        return False
+    return value > 0 and value in admin_telegram_ids()
+
+
+def admin_password_configured() -> bool:
+    expected = settings.ADMIN_PASSWORD or ""
+    if settings.APP_ENV == "production" and expected in {"", "admin123"}:
+        return False
+    return bool(expected)
+
+
+def verify_admin_password(password: str | None) -> bool:
+    """Constant-time check for the configured admin password."""
+    if not admin_password_configured():
+        return False
+    expected = settings.ADMIN_PASSWORD or ""
+    return secrets.compare_digest(
+        str(password or "").encode("utf-8"),
+        expected.encode("utf-8"),
+    )
 
 
 def password_matches(authorization: str | None) -> bool:
     """
-    Проверяет Basic Auth (admin:<пароль>) для входа в админку из браузера.
+    Проверяет Basic Auth (admin:<пароль>) для legacy/API fallback.
     Пароль берётся из ADMIN_PASSWORD.
     """
-    expected = settings.ADMIN_PASSWORD or ""
-
-    # Defense in depth: never accept the known default password in production.
-    if settings.APP_ENV == "production" and expected in {"", "admin123"}:
-        return False
-
-    if not expected or not authorization:
+    if not admin_password_configured() or not authorization:
         return False
 
     scheme, _, encoded = authorization.partition(" ")
@@ -154,8 +189,7 @@ def password_matches(authorization: str | None) -> bool:
         return False
 
     _, _, password = decoded.partition(":")
-
-    return secrets.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+    return verify_admin_password(password)
 
 
 def _request_ip(request: Request | None) -> str | None:
@@ -202,7 +236,29 @@ async def require_admin(
         # Defense in depth: never allow dev bypass in production even if misconfigured.
         settings.ADMIN_DEV_BYPASS = False
 
-    # 1) Server-side admin session cookie (browser admin UI).
+    has_cookie = bool(request and request.cookies.get(settings.ADMIN_SESSION_COOKIE))
+    has_bearer = bool(request and admin_session_service.bearer_token(request))
+    has_init_data = bool(x_telegram_init_data)
+    auth_ctx = {
+        "path": getattr(getattr(request, "url", None), "path", ""),
+        "method": getattr(request, "method", ""),
+        "pid": os.getpid(),
+        "has_cookie": has_cookie,
+        "has_bearer": has_bearer,
+        "has_init_data": has_init_data,
+    }
+
+    # 1) Server-side admin session via Bearer token (mobile/cross-site fallback; memory-only on client).
+    if request is not None and db is not None:
+        bearer = admin_session_service.bearer_token(request)
+        if bearer:
+            session = await admin_session_service.get_session_by_raw_token(db, bearer)
+            if session is not None:
+                return int(session.admin_id or 0)
+            logger.info("security.admin_auth_invalid_bearer %s", auth_ctx)
+            # Invalid bearer token: do not fall through to password auth.
+
+    # 2) Server-side admin session cookie (browser admin UI).
     if request is not None and db is not None:
         raw_session = request.cookies.get(settings.ADMIN_SESSION_COOKIE)
         if raw_session:
@@ -212,20 +268,21 @@ async def require_admin(
                     logger.warning("security.csrf_invalid path=%s ip_hash=%s", request.url.path, limiter_key[:12])
                     raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
                 return int(session.admin_id or 0)
+            logger.info("security.admin_auth_invalid_cookie_session %s", auth_ctx)
             # Stale/invalid cookie should not silently grant access; fall back to other auth methods.
 
-    # 2) Legacy Basic Auth fallback (scripts/API clients).
+    # 3) Legacy Basic Auth fallback (scripts/API clients).
     if password_matches(authorization):
         return 0
 
-    # 3) Telegram Mini App initData.
+    # 4) Telegram Mini App initData.
     if not x_telegram_init_data:
         if settings.ADMIN_DEV_BYPASS and settings.APP_ENV != "production":
             return 0
         if not admin_auth_limiter.allow(limiter_key):
             logger.warning("security.admin_auth_rate_limited ip_hash=%s", limiter_key[:12])
             raise HTTPException(status_code=429, detail="Слишком много попыток входа")
-        logger.info("security.admin_auth_missing ip_hash=%s", limiter_key[:12])
+        logger.info("security.admin_auth_missing %s", auth_ctx)
         raise HTTPException(
             status_code=401,
             detail="Требуется пароль администратора или вход через Telegram",
@@ -251,6 +308,7 @@ async def require_admin(
             detail="Нет доступа к админке",
         )
 
+    logger.info("security.admin_telegram_auth_ok telegram_id=%s ip_hash=%s", telegram_id, limiter_key[:12])
     return telegram_id
 
 

@@ -53,7 +53,7 @@ import VisitorAnalyticsPanel from "./components/VisitorAnalyticsPanel";
 import TelegramUsersPanel from "./components/TelegramUsersPanel";
 import NotificationsPanel from "./components/NotificationsPanel";
 import { LANGUAGES, detectLanguage, translations } from "./i18n";
-import { adminDownload, adminFetch, adminLogout, adminSession } from "./services/adminApi";
+import { adminDownload, adminFetch, adminLogout, adminSession, adminTelegramLogin } from "./services/adminApi";
 import { assetUrl, formatPrice, localized, priceLabel } from "./utils/format";
 
 const STATUS_KEYS = {
@@ -150,6 +150,8 @@ function toSettingsForm(settings) {
 export default function App() {
   // --- АВТОРИЗАЦИЯ ---
   const [authChecking, setAuthChecking] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const manualLoginRef = useRef(false);
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     try {
       return Boolean(window.Telegram?.WebApp?.initData);
@@ -160,28 +162,95 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    (async () => {
+    let attempts = 0;
+    let timer = null;
+
+    const hasTelegramInitData = () => {
+      try {
+        return Boolean(window.Telegram?.WebApp?.initData);
+      } catch {
+        return false;
+      }
+    };
+
+    const looksLikeTelegram = () => {
+      try {
+        const tg = window.Telegram?.WebApp;
+        return Boolean(
+          tg &&
+            (tg.initData ||
+              tg.initDataUnsafe?.user?.id ||
+              (typeof tg.platform === "string" && tg.platform && tg.platform !== "unknown"))
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    const check = async () => {
+      attempts += 1;
       try {
         const session = await adminSession();
-        if (alive) setIsAuthenticated(Boolean(session?.authenticated));
+        if (!alive || manualLoginRef.current) return;
+        if (session?.authenticated) {
+          setIsAuthenticated(true);
+          setAuthChecking(false);
+          return;
+        }
       } catch {
-        if (alive) setIsAuthenticated(Boolean(window.Telegram?.WebApp?.initData));
-      } finally {
-        if (alive) setAuthChecking(false);
+        // ignore and try Telegram login / retry below
       }
-    })();
+
+      if (!alive || manualLoginRef.current) return;
+
+      if (hasTelegramInitData()) {
+        try {
+          const login = await adminTelegramLogin();
+          if (!alive || manualLoginRef.current) return;
+          if (login?.authenticated) {
+            setIsAuthenticated(true);
+            setAuthError("");
+            setAuthChecking(false);
+            return;
+          }
+        } catch (err) {
+          if (!alive || manualLoginRef.current) return;
+          // Show safe reason to help diagnose Telegram Mini App login failures.
+          const status = err?.status;
+          const tgId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+          if (status === 401) setAuthError("Telegram авторизация не прошла (initData/HMAC/срок). Проверьте BOT_TOKEN на backend и время на устройстве.");
+          else if (status === 403) setAuthError(`Telegram аккаунт${tgId ? ` (ID: ${tgId})` : ""} не входит в ADMIN_TELEGRAM_IDS.`);
+          else if (status === 429) setAuthError("Слишком много попыток входа. Подождите минуту.");
+          else if (status === 0) setAuthError("Не удалось связаться с сервером. Проверьте VITE_API_URL/CORS/HTTPS.");
+          else setAuthError(err?.message || "Не удалось войти через Telegram.");
+        }
+        if (!alive || manualLoginRef.current) return;
+        setIsAuthenticated(false);
+        setAuthChecking(false);
+        return;
+      }
+
+      const shouldRetry = looksLikeTelegram() && attempts < 12;
+      if (shouldRetry) {
+        timer = window.setTimeout(check, 250);
+        return;
+      }
+
+      if (manualLoginRef.current) return;
+      setIsAuthenticated(false);
+      setAuthChecking(false);
+    };
+
+    check();
     return () => {
       alive = false;
+      if (timer) window.clearTimeout(timer);
     };
   }, []);
 
   const handleLogout = async () => {
     try {
       await adminLogout();
-    } catch {}
-    try {
-      window.sessionStorage.removeItem("admin_password");
-      window.localStorage.removeItem("admin_password");
     } catch {}
     setIsAuthenticated(false);
   };
@@ -662,7 +731,16 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <LoginScreen onLogin={() => setIsAuthenticated(true)} />;
+    return (
+      <LoginScreen
+        onLogin={() => {
+          manualLoginRef.current = true;
+          setAuthError("");
+          setIsAuthenticated(true);
+        }}
+        initialError={authError}
+      />
+    );
   }
 
   return (

@@ -135,12 +135,11 @@ def resolve_language(update: Update) -> str:
 
 def is_admin(update: Update) -> bool:
     telegram_user = update.effective_user
+    if not telegram_user:
+        return False
+    from app.services.telegram_auth import is_admin_telegram_id
 
-    return bool(
-        telegram_user
-        and settings.ADMIN_TELEGRAM_ID
-        and str(telegram_user.id) == str(settings.ADMIN_TELEGRAM_ID)
-    )
+    return is_admin_telegram_id(telegram_user.id)
 
 
 # ==========================================

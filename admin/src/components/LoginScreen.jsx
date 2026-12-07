@@ -2,9 +2,9 @@ import { useState } from "react";
 
 import { API_BASE, adminLogin, clearCsrfToken, setApiBase } from "../services/adminApi";
 
-export default function LoginScreen({ onLogin }) {
+export default function LoginScreen({ onLogin, initialError = "" }) {
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError || "");
   const [loading, setLoading] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [apiUrl, setApiUrl] = useState(API_BASE);

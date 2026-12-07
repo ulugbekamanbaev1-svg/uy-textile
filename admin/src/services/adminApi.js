@@ -7,10 +7,10 @@ export class ApiError extends Error {
 }
 
 const API_URL_STORAGE_KEY = "admin_api_url";
-const ADMIN_PASSWORD_STORAGE_KEY = "admin_password"; // legacy, migrated away
 const DEFAULT_LOCAL_API = "http://localhost:8000";
 
 let csrfTokenMemory = "";
+let sessionTokenMemory = "";
 
 function normalizeUrl(url) {
   return String(url || "").trim().replace(/\/+$/, "");
@@ -60,45 +60,7 @@ function telegramInitData() {
   }
 }
 
-function utf8ToBase64(str) {
-  const bytes = new TextEncoder().encode(str);
-  let binary = "";
-  bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  return btoa(binary);
-}
-
-// Legacy helpers kept for backward compatibility with older UI parts/tests.
-export function getStoredPassword() {
-  try {
-    const sessionValue = window.sessionStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || "";
-    if (sessionValue) return sessionValue;
-    const legacy = window.localStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || "";
-    if (legacy) {
-      // Do not keep legacy password around.
-      window.localStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-    }
-    return "";
-  } catch {
-    return "";
-  }
-}
-
-export function setStoredPassword(password) {
-  const value = String(password || "");
-  try {
-    // Never persist admin password in browser storage after session hardening.
-    window.sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-    window.localStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-  } catch {}
-  return value;
-}
-
-export function clearStoredPassword() {
-  try {
-    window.sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-    window.localStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
-  } catch {}
-}
+// Legacy browser-stored admin password is intentionally unsupported.
 
 function readCsrfCookie() {
   if (typeof document === "undefined") return "";
@@ -118,16 +80,25 @@ export function clearCsrfToken() {
   csrfTokenMemory = "";
 }
 
+export function getSessionToken() {
+  return sessionTokenMemory;
+}
+
+export function setSessionToken(token) {
+  sessionTokenMemory = String(token || "");
+}
+
+export function clearSessionToken() {
+  sessionTokenMemory = "";
+}
+
 function adminHeaders(extraHeaders = {}, options = {}) {
   const headers = new Headers(extraHeaders || {});
   const initData = telegramInitData();
   if (initData) headers.set("X-Telegram-Init-Data", initData);
 
-  // Optional legacy Basic Auth fallback (only if explicitly provided by env; no stored password).
-  const envPassword = import.meta.env.VITE_ADMIN_PASSWORD || "";
-  if (!initData && envPassword) {
-    headers.set("Authorization", `Basic ${utf8ToBase64(`admin:${envPassword}`)}`);
-  }
+  const sessionToken = getSessionToken();
+  if (sessionToken) headers.set("Authorization", `Bearer ${sessionToken}`);
 
   const method = String(options.method || "GET").toUpperCase();
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
@@ -215,6 +186,21 @@ export async function adminLogin(password) {
     body: JSON.stringify({ password }),
   });
   if (data?.csrf_token) setCsrfToken(data.csrf_token);
+  if (data?.session_token) setSessionToken(data.session_token);
+  return data;
+}
+
+export async function adminTelegramLogin() {
+  const initData = telegramInitData();
+  if (!initData) {
+    throw new ApiError("Telegram initData недоступен", 401);
+  }
+  const data = await adminFetch("/api/auth/admin/telegram-login", {
+    method: "POST",
+    body: JSON.stringify({ initData }),
+  });
+  if (data?.csrf_token) setCsrfToken(data.csrf_token);
+  if (data?.session_token) setSessionToken(data.session_token);
   return data;
 }
 
@@ -223,7 +209,7 @@ export async function adminLogout() {
     await adminFetch("/api/auth/admin/logout", { method: "POST" });
   } finally {
     clearCsrfToken();
-    clearStoredPassword();
+    clearSessionToken();
   }
 }
 
