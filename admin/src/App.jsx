@@ -230,13 +230,16 @@ export default function App() {
         return;
       }
 
-      const shouldRetry = looksLikeTelegram() && attempts < 12;
+      const shouldRetry = looksLikeTelegram() && attempts < 20;
       if (shouldRetry) {
         timer = window.setTimeout(check, 250);
         return;
       }
 
       if (manualLoginRef.current) return;
+      if (looksLikeTelegram() && !hasTelegramInitData()) {
+        setAuthError("Telegram Mini App открылся, но initData пустой. Откройте админку через кнопку Mini App бота (не прямой ссылкой в браузере) и обновите версию.");
+      }
       setIsAuthenticated(false);
       setAuthChecking(false);
     };
