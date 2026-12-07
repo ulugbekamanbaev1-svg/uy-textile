@@ -1204,7 +1204,7 @@ export default function App() {
                       className="small-button"
                       onClick={() =>
                         adminDownload("/api/admin/orders/export?format=csv", "orders.csv").catch(
-                          () => {}
+                          (err) => window.alert(err?.message || "Не удалось скачать CSV")
                         )
                       }
                     >
@@ -1215,7 +1215,7 @@ export default function App() {
                       className="small-button"
                       onClick={() =>
                         adminDownload("/api/admin/orders/export?format=xlsx", "orders.xlsx").catch(
-                          () => {}
+                          (err) => window.alert(err?.message || "Не удалось скачать Excel")
                         )
                       }
                     >
@@ -1226,7 +1226,7 @@ export default function App() {
                       className="small-button"
                       onClick={() =>
                         adminDownload("/api/admin/orders/export?format=pdf", "orders.pdf").catch(
-                          () => {}
+                          (err) => window.alert(err?.message || "Не удалось скачать PDF")
                         )
                       }
                     >

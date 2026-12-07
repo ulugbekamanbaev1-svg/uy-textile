@@ -195,7 +195,7 @@ export default function AnalyticsPanel({
                     adminDownload(
                       `/api/admin/reports/export?period=${period}&format=xlsx&lang=${lang}`,
                       `report-${period}.xlsx`
-                    )
+                    ).catch((err) => window.alert(err?.message || "Не удалось скачать Excel"))
                   }
                 >
                   Excel
@@ -207,7 +207,7 @@ export default function AnalyticsPanel({
                     adminDownload(
                       `/api/admin/reports/export?period=${period}&format=pdf&lang=${lang}`,
                       `report-${period}.pdf`
-                    )
+                    ).catch((err) => window.alert(err?.message || "Не удалось скачать PDF"))
                   }
                 >
                   PDF
@@ -219,7 +219,7 @@ export default function AnalyticsPanel({
                     adminDownload(
                       `/api/admin/reports/export?period=${period}&format=csv&lang=${lang}`,
                       `report-${period}.csv`
-                    )
+                    ).catch((err) => window.alert(err?.message || "Не удалось скачать CSV"))
                   }
                 >
                   CSV

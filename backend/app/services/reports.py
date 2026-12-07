@@ -231,6 +231,246 @@ def export_pdf(analytics: dict, period: str, lang: str = "ru") -> bytes:
     return buf.getvalue()
 
 
+ORDER_HEADERS = {
+    "ru": ["Номер", "Статус", "Клиент", "Telegram", "Телефон", "Сумма", "Дата"],
+    "uz": ["Raqam", "Holat", "Mijoz", "Telegram", "Telefon", "Summa", "Sana"],
+    "uzc": ["Рақам", "Ҳолат", "Мижоз", "Telegram", "Телефон", "Сумма", "Сана"],
+    "en": ["Number", "Status", "Customer", "Telegram", "Phone", "Amount", "Date"],
+}
+
+STATUS_LABELS = {
+    "ru": {"new": "Новый", "confirmed": "Подтвержден", "delivering": "Доставляется", "done": "Доставлен", "cancelled": "Отменен"},
+    "uz": {"new": "Yangi", "confirmed": "Tasdiqlangan", "delivering": "Yetkazilmoqda", "done": "Yetkazilgan", "cancelled": "Bekor qilingan"},
+    "uzc": {"new": "Янги", "confirmed": "Тасдиқланган", "delivering": "Етказилмоқда", "done": "Етказилган", "cancelled": "Бекор қилинган"},
+    "en": {"new": "New", "confirmed": "Confirmed", "delivering": "Delivering", "done": "Done", "cancelled": "Cancelled"},
+}
+
+
+def _status_label(status: str | None, lang: str = "ru") -> str:
+    key = (status or "").strip().lower()
+    labels = STATUS_LABELS.get(lang, STATUS_LABELS["ru"])
+    return labels.get(key, key or "-")
+
+
+def _format_dt(value) -> str:
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%d.%m.%Y %H:%M")
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).strftime("%d.%m.%Y %H:%M")
+    except Exception:
+        return str(value)
+
+
+def _safe_text(value) -> str:
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _telegram_display(value) -> str:
+    text = _safe_text(value)
+    if not text:
+        return ""
+    return text if text.startswith("@") else f"@{text}"
+
+
+def orders_to_rows(orders: list, lang: str = "ru") -> list[list]:
+    rows: list[list] = [ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])]
+
+    for order in orders:
+        rows.append(
+            [
+                _safe_text(getattr(order, "number", "")),
+                _status_label(getattr(order, "status", ""), lang),
+                _safe_text(getattr(order, "customer_name", "")),
+                _telegram_display(getattr(order, "telegram_username", "")),
+                _safe_text(getattr(order, "phone", "")),
+                int(getattr(order, "total", 0) or 0),
+                _format_dt(getattr(order, "created_at", None)),
+            ]
+        )
+
+    return rows
+
+
+def export_orders_xlsx(orders: list, lang: str = "ru") -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orders"
+
+    title = "Uy Textile — Заказы"
+    headers = ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])
+    head_font = Font(bold=True, color="FFFFFF")
+    title_font = Font(size=15, bold=True, color="FFFFFF")
+    head_fill = PatternFill("solid", fgColor="2E3A2F")
+    alt_fill = PatternFill("solid", fgColor="F4F7F1")
+    thin = Side(style="thin", color="D7DDD0")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+    title_cell = ws.cell(row=1, column=1, value=title)
+    title_cell.font = title_font
+    title_cell.fill = head_fill
+    title_cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 24
+
+    for col, header in enumerate(headers, start=1):
+        cell = ws.cell(row=2, column=col, value=header)
+        cell.font = head_font
+        cell.fill = head_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border
+
+    ws.freeze_panes = "A3"
+    ws.auto_filter.ref = f"A2:{get_column_letter(len(headers))}{max(2, len(orders) + 2)}"
+    ws.row_dimensions[2].height = 20
+
+    for idx, order in enumerate(orders, start=0):
+        row_values = orders_to_rows([order], lang)[1]
+        row_num = idx + 3
+        for col, value in enumerate(row_values, start=1):
+            cell = ws.cell(row=row_num, column=col, value=value)
+            cell.border = border
+            if col == 6:  # Amount
+                cell.number_format = '#,##0'
+                cell.alignment = Alignment(horizontal="right", vertical="top")
+            elif col == 7:  # Date
+                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=False)
+            else:
+                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=(col in (3, 4, 5)))
+            if idx % 2 == 1:
+                cell.fill = alt_fill
+
+    widths = {
+        1: 18,  # Number
+        2: 16,  # Status
+        3: 28,  # Customer
+        4: 28,  # Telegram
+        5: 20,  # Phone
+        6: 16,  # Amount
+        7: 20,  # Date
+    }
+    for col, width in widths.items():
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+    for col in range(1, len(headers) + 1):
+        max_len = len(str(headers[col - 1]))
+        for row in ws.iter_rows(min_row=3, min_col=col, max_col=col):
+            v = row[0].value
+            if v is None:
+                continue
+            max_len = max(max_len, len(str(v)))
+        cap = 42 if col in (3, 4) else 24
+        ws.column_dimensions[get_column_letter(col)].width = max(widths.get(col, 12), min(max_len + 2, cap))
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_orders_pdf(orders: list, lang: str = "ru") -> bytes:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=10 * mm,
+        rightMargin=10 * mm,
+        topMargin=10 * mm,
+        bottomMargin=10 * mm,
+    )
+    styles = getSampleStyleSheet()
+    font_path = _find_font()
+    font_name = "Helvetica"
+    font_name_bold = "Helvetica-Bold"
+    if font_path:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        try:
+            pdfmetrics.registerFont(TTFont("AppSans", font_path))
+            bold_path = font_path.replace("arial.ttf", "arialbd.ttf").replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+            if Path(bold_path).exists():
+                pdfmetrics.registerFont(TTFont("AppSansBold", bold_path))
+                font_name_bold = "AppSansBold"
+            else:
+                font_name_bold = "AppSans"
+            font_name = "AppSans"
+        except Exception:
+            pass
+
+    title_style = ParagraphStyle(
+        "T", parent=styles["Title"], fontName=font_name_bold, fontSize=16, leading=20,
+        textColor=colors.HexColor("#2E3A2F"), spaceAfter=0,
+    )
+    cell_style = ParagraphStyle(
+        "Cell", parent=styles["Normal"], fontName=font_name, fontSize=8.5, leading=10.5,
+        textColor=colors.HexColor("#1F2A1F"), wordWrap="CJK",
+    )
+    cell_center = ParagraphStyle("CellC", parent=cell_style, alignment=1)
+    cell_right = ParagraphStyle("CellR", parent=cell_style, alignment=2)
+    head_style = ParagraphStyle(
+        "Head", parent=styles["Normal"], fontName=font_name_bold, fontSize=9, leading=11,
+        textColor=colors.white, alignment=1,
+    )
+
+    title = "Uy Textile — Заказы"
+    story = [Paragraph(title, title_style), Spacer(1, 4 * mm)]
+
+    headers = ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])
+    rows = [[Paragraph(str(h), head_style) for h in headers]]
+    for row in orders_to_rows(orders, lang)[1:]:
+        number, status, customer, telegram, phone, amount, created = row
+        rows.append([
+            Paragraph(_safe_text(number).replace("-", "&#8209;"), cell_style),
+            Paragraph(_safe_text(status), cell_center),
+            Paragraph(_safe_text(customer), cell_style),
+            Paragraph(_safe_text(telegram).replace("@", "&#64;"), cell_style),
+            Paragraph(_safe_text(phone), cell_style),
+            Paragraph(f"{int(amount):,}".replace(",", " "), cell_right),
+            Paragraph(_safe_text(created), cell_center),
+        ])
+
+    table = Table(
+        rows,
+        colWidths=[34 * mm, 28 * mm, 52 * mm, 52 * mm, 38 * mm, 28 * mm, 35 * mm],
+        repeatRows=1,
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2E3A2F")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), font_name_bold),
+                ("FONTNAME", (0, 1), (-1, -1), font_name),
+                ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F4F7F1")]),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#C9D3C0")),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor("#2E3A2F")),
+                ("PADDING", (0, 0), (-1, -1), 4),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (1, 1), (1, -1), "CENTER"),
+                ("ALIGN", (5, 1), (5, -1), "RIGHT"),
+                ("ALIGN", (6, 1), (6, -1), "CENTER"),
+            ]
+        )
+    )
+    story.append(table)
+    doc.build(story)
+    return buf.getvalue()
+
+
 def export_analytics_csv(analytics: dict, period: str, lang: str = "ru") -> bytes:
     """Экспорт аналитики в CSV: метрики + топ товаров."""
     data = build_report_data(analytics, period, lang)
@@ -260,125 +500,3 @@ def export_analytics_csv(analytics: dict, period: str, lang: str = "ru") -> byte
         )
 
     return buffer.getvalue().encode("utf-8")
-
-
-ORDER_HEADERS = {
-    "ru": ["Номер", "Статус", "Клиент", "Телефон", "Сумма", "Дата"],
-    "uz": ["Raqam", "Holat", "Mijoz", "Telefon", "Sum", "Sana"],
-    "uzc": ["Рақам", "Ҳолат", "Мижоз", "Телефон", "Ҷум", "Сана"],
-}
-
-
-def orders_to_rows(orders: list, lang: str = "ru") -> list[list]:
-    rows: list[list] = [ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])]
-
-    for order in orders:
-        rows.append(
-            [
-                order.number,
-                order.status,
-                order.customer_name or "",
-                order.phone or "",
-                int(order.total or 0),
-                order.created_at.isoformat() if order.created_at else "",
-            ]
-        )
-
-    return rows
-
-
-def export_orders_xlsx(orders: list, lang: str = "ru") -> bytes:
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Orders"
-
-    head_font = Font(bold=True, color="FFFFFF")
-    fill = PatternFill("solid", fgColor="2E3A2F")
-    light = PatternFill("solid", fgColor="F3F5EF")
-
-    ws.merge_cells("A1:F1")
-    cell = ws["A1"]
-    cell.value = "Заказы Farrux shop (Hozorosp)"
-    cell.font = Font(size=16, bold=True, color="FFFFFF")
-    cell.fill = fill
-    cell.alignment = Alignment(horizontal="center")
-
-    headers = ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])
-    ws.append(headers)
-    for c in ws[1]:
-        c.font = head_font
-        c.fill = fill
-
-    for row in orders_to_rows(orders, lang)[1:]:
-        ws.append(row)
-        if ws.max_row % 2 == 0:
-            for c in ws[ws.max_row]:
-                c.fill = light
-
-    for column, column_cells in enumerate(ws.columns, start=1):
-        width = max(len(str(c.value or "")) for c in column_cells) + 2 if next(column_cells, None) is not None else 10
-        ws.column_dimensions[get_column_letter(column)].width = min(width, 40)
-
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
-
-def export_orders_pdf(orders: list, lang: str = "ru") -> bytes:
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm, bottomMargin=14 * mm)
-    styles = getSampleStyleSheet()
-    font_path = _find_font()
-    font_name = "Helvetica"
-    font_name_bold = "Helvetica-Bold"
-    if font_path:
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-
-        try:
-            pdfmetrics.registerFont(TTFont("AppSans", font_path))
-            bold_path = font_path.replace("arial.ttf", "arialbd.ttf").replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
-            if Path(bold_path).exists():
-                pdfmetrics.registerFont(TTFont("AppSansBold", bold_path))
-                font_name_bold = "AppSansBold"
-            font_name = "AppSans"
-        except Exception:
-            pass
-
-    title_style = ParagraphStyle("T", parent=styles["Title"], fontName=font_name_bold, fontSize=16, leading=20, textColor=colors.HexColor("#2E3A2F"))
-    normal = ParagraphStyle("N", parent=styles["Normal"], fontName=font_name, fontSize=9, leading=12)
-
-    story = [Paragraph("Заказы Farrux shop (Hozorosp)", title_style), Spacer(1, 4 * mm)]
-    headers = ORDER_HEADERS.get(lang, ORDER_HEADERS["ru"])
-    rows = [headers]
-    for row in orders_to_rows(orders, lang)[1:]:
-        rows.append([str(v) for v in row])
-
-    table = Table(rows, colWidths=[35 * mm, 25 * mm, 45 * mm, 25 * mm, 20 * mm, 30 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2E3A2F")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, -1), font_name),
-                ("FONTNAME", (0, 0), (-1, -1), font_name_bold),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F5EF")]),
-                ("GRID", (0, 0), (-1, 0), 0.25, colors.HexColor("#D7DDD0")),
-                ("GRID", (0, 1), (-1, -1), 0.25, colors.HexColor("#D7DDD0")),
-                ("PADDING", (0, 0), (-1, -1), 4),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
-    story.append(table)
-    doc.build(story)
-    return buf.getvalue()

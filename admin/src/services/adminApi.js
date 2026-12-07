@@ -162,7 +162,12 @@ export async function adminDownload(path, filename = "export.csv") {
     throw new ApiError("Сервер недоступен. Проверьте адрес API и CORS.", 0);
   }
   if (!response.ok) {
-    throw new ApiError("Не удалось скачать файл", response.status);
+    let message = "Не удалось скачать файл";
+    try {
+      const data = await response.json();
+      if (typeof data?.detail === "string") message = data.detail;
+    } catch {}
+    throw new ApiError(message, response.status);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

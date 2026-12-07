@@ -929,6 +929,7 @@ async def export_orders(
                 "number",
                 "status",
                 "customer_name",
+                "telegram_username",
                 "phone",
                 "address",
                 "comment",
@@ -947,11 +948,12 @@ async def export_orders(
                     order.number,
                     order.status,
                     order.customer_name,
+                    order.telegram_username or "",
                     order.phone,
                     order.address,
                     order.comment,
                     order.total,
-                    order.created_at.isoformat() if order.created_at else "",
+                    order.created_at.strftime("%d.%m.%Y %H:%M") if order.created_at else "",
                     order.latitude if order.latitude is not None else "",
                     order.longitude if order.longitude is not None else "",
                     order.qr_label or "",
@@ -962,7 +964,7 @@ async def export_orders(
         media_type = "text/csv; charset=utf-8"
         ext = "csv"
 
-    filename = f"farrux-orders-{date.today().isoformat()}.{ext}"
+    filename = f"uy-textile-orders-{date.today().isoformat()}.{ext}"
     return Response(
         content=content,
         media_type=media_type,
