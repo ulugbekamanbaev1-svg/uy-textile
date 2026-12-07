@@ -129,62 +129,73 @@ def _order_photo_entries(order: Order) -> list[dict]:
 
 
 async def notify_admin_about_order(order: Order) -> bool:
-    if not settings.BOT_TOKEN or not settings.ADMIN_TELEGRAM_ID:
+    admin_ids = sorted(settings.admin_telegram_ids_set)
+    if not settings.BOT_TOKEN or not admin_ids:
         return False
 
+    message = build_order_message(order)
+    photos = _order_photo_entries(order)
+    any_success = False
+
     try:
-        url = f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMessage"
-        payload = {
-            "chat_id": settings.ADMIN_TELEGRAM_ID,
-            "text": build_order_message(order),
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-
         async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(url, json=payload)
-
-            if response.status_code != 200:
-                logger.warning(
-                    "Telegram notification failed: %s %s",
-                    response.status_code,
-                    response.text[:300],
-                )
-                return False
-
-            photos = _order_photo_entries(order)
-            if photos:
-                if len(photos) == 1:
-                    photo_resp = await client.post(
-                        f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendPhoto",
+            for admin_id in admin_ids:
+                try:
+                    response = await client.post(
+                        f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMessage",
                         json={
-                            "chat_id": settings.ADMIN_TELEGRAM_ID,
-                            "photo": photos[0]["url"],
-                            "caption": photos[0]["caption"],
-                        },
-                    )
-                else:
-                    media = [
-                        {"type": "photo", "media": entry["url"]}
-                        for entry in photos[:10]
-                    ]
-                    media[0]["caption"] = f"{order.number}: фото товаров"
-                    photo_resp = await client.post(
-                        f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMediaGroup",
-                        json={
-                            "chat_id": settings.ADMIN_TELEGRAM_ID,
-                            "media": media,
+                            "chat_id": admin_id,
+                            "text": message,
+                            "parse_mode": "HTML",
+                            "disable_web_page_preview": True,
                         },
                     )
 
-                if photo_resp.status_code != 200:
-                    logger.warning(
-                        "Telegram photo notification failed: %s %s",
-                        photo_resp.status_code,
-                        photo_resp.text[:300],
-                    )
+                    if response.status_code != 200:
+                        logger.warning(
+                            "Telegram order notification failed for admin_id=%s: %s %s",
+                            admin_id,
+                            response.status_code,
+                            response.text[:300],
+                        )
+                        continue
 
-        return True
+                    any_success = True
+
+                    if photos:
+                        if len(photos) == 1:
+                            photo_resp = await client.post(
+                                f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendPhoto",
+                                json={
+                                    "chat_id": admin_id,
+                                    "photo": photos[0]["url"],
+                                    "caption": photos[0]["caption"],
+                                },
+                            )
+                        else:
+                            media = [
+                                {"type": "photo", "media": entry["url"]}
+                                for entry in photos[:10]
+                            ]
+                            media[0]["caption"] = f"{order.number}: фото товаров"
+                            photo_resp = await client.post(
+                                f"https://api.telegram.org/bot{settings.BOT_TOKEN}/sendMediaGroup",
+                                json={
+                                    "chat_id": admin_id,
+                                    "media": media,
+                                },
+                            )
+
+                        if photo_resp.status_code != 200:
+                            logger.warning(
+                                "Telegram order photo notification failed for admin_id=%s: %s %s",
+                                admin_id,
+                                photo_resp.status_code,
+                                photo_resp.text[:300],
+                            )
+                except Exception as error:
+                    logger.warning("Telegram order notification error for admin_id=%s: %s", admin_id, error)
+        return any_success
     except Exception as error:
         logger.warning("Telegram notification error: %s", error)
         return False
